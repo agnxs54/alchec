@@ -184,6 +184,13 @@ h1 span{color:var(--gray)}
 .line span:first-child{color:var(--muted)}
 .line span:last-child{font-weight:700;text-align:right}
 
+.console{grid-column:1/-1}
+.ctl{display:flex;gap:2px 14px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted)}
+.chk{display:inline-flex;align-items:center;gap:6px;min-height:34px;cursor:pointer}
+.chk input{width:16px;height:16px;accent-color:var(--green)}
+.serout{margin:0;background:#16241d;color:#e8e4d2;border-radius:16px;padding:14px 16px;height:320px;overflow:auto;
+  font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"D2Coding","Noto Sans Mono CJK KR",monospace;
+  white-space:pre-wrap;word-break:break-all;tab-size:4}
 .deck{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .deck>.card{flex:1 0 min(84vw,300px);scroll-snap-align:start}
 
@@ -347,6 +354,19 @@ h1 span{color:var(--gray)}
 
       </div>
     </div>
+
+    <article class="card console" id="serial" aria-label="시리얼 모니터">
+      <div class="card-head">
+        <h3>시리얼 모니터</h3>
+        <div class="ctl">
+          <label class="chk"><input type="checkbox" id="serHideJson" checked> 데이터 줄 숨기기</label>
+          <label class="chk"><input type="checkbox" id="serTime"> 시간 표시</label>
+          <label class="chk"><input type="checkbox" id="serScroll" checked> 자동 스크롤</label>
+          <button id="serClear" class="clear" type="button">지우기</button>
+        </div>
+      </div>
+      <pre class="serout" id="serOut" tabindex="0" aria-live="off">USB 연결 후 아두이노의 시리얼 출력이 여기에 그대로 표시돼요.</pre>
+    </article>
 
   </div>
 </section>
@@ -631,7 +651,28 @@ h1 span{color:var(--gray)}
     usbBtn.textContent = on ? 'USB 연결 해제' : 'USB 연결';
     usbBtn.classList.toggle('ok', on);
   }
+  // 시리얼 모니터 화면: 아두이노가 보낸 줄을 그대로 보여줍니다 (아두이노 IDE 시리얼 모니터와 같은 내용)
+  const serOut=$('serOut'), serLines=[];
+  const serHint='USB 연결 후 아두이노의 시리얼 출력이 여기에 그대로 표시돼요.';
+  let serDirty=false;
+  function serialRender(){
+    serDirty=false;
+    const hide=$('serHideJson').checked, tm=$('serTime').checked, out=[];
+    for(const l of serLines){ if(hide && l.json) continue; out.push((tm && l.text ? '['+l.t+'] ' : '') + l.text); }
+    serOut.textContent = out.length ? out.join('\n')
+      : (serLines.length ? '(데이터 줄만 들어오고 있어요. "데이터 줄 숨기기"를 끄면 볼 수 있어요.)' : serHint);
+    if($('serScroll').checked) serOut.scrollTop = serOut.scrollHeight;
+  }
+  function serialPush(text){
+    serLines.push({ t:new Date().toLocaleTimeString('ko-KR',{hour12:false}), text, json:text.charAt(0)==='{' });
+    if(serLines.length>800) serLines.splice(0, serLines.length-800);
+    if(!serDirty){ serDirty=true; requestAnimationFrame(serialRender); }
+  }
+  ['serHideJson','serTime','serScroll'].forEach(id=>$(id).addEventListener('change',serialRender));
+  $('serClear').onclick=()=>{ serLines.length=0; serialRender(); };
+
   function handleLine(line){
+    serialPush(line);
     if(!line || line[0] !== '{') return;
     try{ window.Guard.setStatus(JSON.parse(line), 'usb'); }catch(e){ /* 깨진 줄은 무시 */ }
   }
@@ -643,6 +684,7 @@ h1 span{color:var(--gray)}
     usbUI(false);
     const c=$('conn'); c.className='pill warn'; c.textContent='USB 연결 끊김';
     setConn(false);
+    serialPush('--- USB 연결 끊김 ---');
     if(msg) log(msg, true);
   }
   async function readLoop(p){
@@ -670,6 +712,7 @@ h1 span{color:var(--gray)}
     usbUI(true);
     const c=$('conn'); c.className='pill warn'; c.textContent='USB 데이터 대기';
     log('USB로 아두이노에 연결했어요');
+    serialPush('--- USB 연결됨 ---');
     readLoop(p);
   }
   usbBtn.onclick = async () => {
